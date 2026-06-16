@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TikSave Queue — Bulk TikTok Downloader</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #06b6d4 100%);
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .glass-strong {
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge-waiting { background: rgba(251, 191, 36, 0.2); color: #fbbf24; }
+    .badge-detecting { background: rgba(59, 130, 246, 0.2); color: #3b82f6; }
+    .badge-downloading { background: rgba(168, 85, 247, 0.2); color: #a855f7; }
+    .badge-complete { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
+    .badge-failed { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
+    .badge-expired { background: rgba(107, 114, 128, 0.2); color: #6b7280; }
+  </style>
+</head>
+<body class="text-white p-4 md:p-8">
+  <div class="max-w-5xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="text-center space-y-3">
+      <div class="flex items-center justify-center gap-3">
+        <h1 class="text-5xl font-black tracking-tight">🎬 TikSave Queue</h1>
+        <span class="badge bg-green-500/20 text-green-400">Online</span>
+      </div>
+      <p class="text-lg text-white/70">Bulk TikTok Downloader with Highest Quality</p>
+      <div class="flex flex-wrap justify-center gap-2 text-sm">
+        <span class="badge bg-white/10 text-white/90">MP4</span>
+        <span class="badge bg-white/10 text-white/90">Highest Quality</span>
+        <span class="badge bg-white/10 text-white/90">Bulk ZIP</span>
+        <span class="badge bg-white/10 text-white/90">Auto Delete 60 Min</span>
+      </div>
+    </div>
+
+    <!-- Input Card -->
+    <div class="glass-strong rounded-3xl p-6 space-y-4">
+      <label class="block text-sm font-semibold text-white/90">Paste TikTok URLs (one per line)</label>
+      <textarea 
+        id="urlInput" 
+        rows="5" 
+        placeholder="https://www.tiktok.com/@username/video/123456&#10;https://vt.tiktok.com/xxxxx/"
+        class="w-full bg-black/30 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-white/40 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/50 transition"
+      ></textarea>
+      <div class="flex items-center justify-between">
+        <span id="urlCount" class="text-sm text-white/60">0 URLs detected</span>
+        <button 
+          id="startBtn" 
+          class="px-6 py-3 bg-gradient-to-r from-purple-500 to-cyan-500 rounded-xl font-bold hover:shadow-lg hover:scale-105 transition disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Start Download
+        </button>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div id="statsCard" class="hidden glass rounded-2xl p-5">
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-4 text-center">
+        <div>
+          <div class="text-2xl font-bold" id="statTotal">0</div>
+          <div class="text-xs text-white/60">Total</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-yellow-400" id="statWaiting">0</div>
+          <div class="text-xs text-white/60">Waiting</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-purple-400" id="statDownloading">0</div>
+          <div class="text-xs text-white/60">Downloading</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-green-400" id="statComplete">0</div>
+          <div class="text-xs text-white/60">Complete</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-red-400" id="statFailed">0</div>
+          <div class="text-xs text-white/60">Failed</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Queue -->
+    <div id="queueContainer" class="space-y-3">
+      <div id="emptyState" class="glass rounded-2xl p-8 text-center text-white/50">
+        <p>No downloads yet. Paste TikTok URLs above and start a job.</p>
+      </div>
+    </div>
+
+    <!-- Footer Actions -->
+    <div id="footerActions" class="hidden flex gap-3 justify-center">
+      <button 
+        id="zipBtn" 
+        class="px-5 py-2.5 glass-strong rounded-xl font-semibold hover:bg-white/20 transition disabled:opacity-40"
+        disabled
+      >
+        📦 Download All ZIP
+      </button>
+      <button 
+        id="clearBtn" 
+        class="px-5 py-2.5 glass rounded-xl font-semibold hover:bg-white/15 transition"
+      >
+        🗑️ Clear List
+      </button>
+    </div>
+  </div>
+
+  <script>
+    let currentJobId = null;
+    let pollingInterval = null;
+
+    const urlInput = document.getElementById('urlInput');
+    const urlCount = document.getElementById('urlCount');
+    const startBtn = document.getElementById('startBtn');
+    const statsCard = document.getElementById('statsCard');
+    const queueContainer = document.getElementById('queueContainer');
+    const emptyState = document.getElementById('emptyState');
+    const footerActions = document.getElementById('footerActions');
+    const zipBtn = document.getElementById('zipBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    // Extract TikTok URLs
+    function extractUrls(text) {
+      const lines = text.split(/[\n,]/);
+      const urls = [];
+      const regex = /https?:\/\/(www\.)?(tiktok\.com\/@[\w.-]+\/video\/\d+|vt\.tiktok\.com\/[\w]+\/?|m\.tiktok\.com\/v\/\d+)/i;
+      
+      for (const line of lines) {
+        const match = line.match(/(https?:\/\/[^\s]+)/);
+        if (match) {
+          const url = match[1].trim();
+          if (regex.test(url)) {
+            urls.push(url);
+          }
+        }
+      }
+      return [...new Set(urls)];
+    }
+
+    // Update URL count
+    urlInput.addEventListener('input', () => {
+      const urls = extractUrls(urlInput.value);
+      urlCount.textContent = `${urls.length} URL${urls.length === 1 ? '' : 's'} detected`;
+      startBtn.disabled = urls.length === 0;
+    });
+
+    // Start download
+    startBtn.addEventListener('click', async () => {
+      const urls = extractUrls(urlInput.value);
+      if (urls.length === 0) {
+        alert('No valid TikTok URLs found');
+        return;
+      }
+
+      startBtn.disabled = true;
+      startBtn.textContent = 'Creating job...';
+
+      try {
+        const res = await fetch('/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urls: urlInput.value })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to create job');
+        }
+
+        currentJobId = data.jobId;
+        urlInput.value = '';
+        urlCount.textContent = '0 URLs detected';
+
+        statsCard.classList.remove('hidden');
+        footerActions.classList.remove('hidden');
+        emptyState.remove();
+
+        startPolling();
+      } catch (error) {
+        alert(error.message);
+        startBtn.disabled = false;
+        startBtn.textContent = 'Start Download';
+      }
+    });
+
+    // Poll job status
+    function startPolling() {
+      if (pollingInterval) clearInterval(pollingInterval);
+
+      pollingInterval = setInterval(async () => {
+        if (!currentJobId) return;
+
+        try {
+          const res = await fetch(`/api/jobs/${currentJobId}`);
+          const job = await res.json();
+
+          updateStats(job);
+          updateQueue(job.items);
+
+          if (job.status === 'complete' || job.status === 'failed' || job.status === 'expired') {
+            clearInterval(pollingInterval);
+            startBtn.disabled = false;
+            startBtn.textContent = 'Start Download';
+          }
+        } catch (error) {
+          console.error('Poll error:', error);
+        }
+      }, 1500);
+
+      // Fetch immediately
+      fetch(`/api/jobs/${currentJobId}`)
+        .then(res => res.json())
+        .then(job => {
+          updateStats(job);
+          updateQueue(job.items);
+        });
+    }
+
+    // Update stats
+    function updateStats(job) {
+      document.getElementById('statTotal').textContent = job.total;
+      document.getElementById('statWaiting').textContent = job.waiting;
+      document.getElementById('statDownloading').textContent = job.downloading;
+      document.getElementById('statComplete').textContent = job.complete;
+      document.getElementById('statFailed').textContent = job.failed;
+
+      zipBtn.disabled = job.complete === 0;
+    }
+
+    // Update queue
+    function updateQueue(items) {
+      queueContainer.innerHTML = items.map(item => {
+        const statusMap = {
+          waiting: { badge: 'badge-waiting', label: 'Waiting' },
+          detecting_quality: { badge: 'badge-detecting', label: 'Detecting Quality' },
+          downloading: { badge: 'badge-downloading', label: 'Downloading Highest Quality' },
+          merging: { badge: 'badge-downloading', label: 'Merging MP4' },
+          complete: { badge: 'badge-complete', label: 'Ready' },
+          failed: { badge: 'badge-failed', label: 'Failed' },
+          expired: { badge: 'badge-expired', label: 'Expired' }
+        };
+
+        const status = statusMap[item.status] || { badge: 'badge-waiting', label: item.status };
+
+        return `
+          <div class="glass rounded-2xl p-4 space-y-2">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="badge ${status.badge}">${status.label}</span>
+                  ${item.resolution ? `<span class="text-xs text-white/60">${item.resolution}</span>` : ''}
+                  ${item.format ? `<span class="text-xs text-white/60 uppercase">${item.format}</span>` : ''}
+                </div>
+                <p class="text-sm font-medium truncate">${item.title || item.url}</p>
+                ${item.error ? `<p class="text-xs text-red-400 mt-1">${item.error}</p>` : ''}
+              </div>
+              <div class="flex gap-2">
+                ${item.status === 'complete' ? `
+                  <a href="${item.downloadUrl}" class="px-3 py-1.5 bg-green-500/20 hover:bg-green-500/30 text-green-400 rounded-lg text-xs font-semibold transition">
+                    Download MP4
+                  </a>
+                ` : ''}
+                <a href="${item.url}" target="_blank" class="px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-semibold transition">
+                  View URL
+                </a>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Download ZIP
+    zipBtn.addEventListener('click', () => {
+      if (!currentJobId) return;
+      window.location.href = `/api/jobs/${currentJobId}/zip`;
+    });
+
+    // Clear list
+    clearBtn.addEventListener('click', () => {
+      if (confirm('Clear current job from list?')) {
+        currentJobId = null;
+        clearInterval(pollingInterval);
+        queueContainer.innerHTML = '<div id="emptyState" class="glass rounded-2xl p-8 text-center text-white/50"><p>No downloads yet. Paste TikTok URLs above and start a job.</p></div>';
+        statsCard.classList.add('hidden');
+        footerActions.classList.add('hidden');
+        startBtn.disabled = false;
+        startBtn.textContent = 'Start Download';
+      }
+    });
+  </script>
+</body>
+</html>
